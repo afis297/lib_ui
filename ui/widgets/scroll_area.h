@@ -18,6 +18,11 @@
 
 namespace Ui {
 
+extern const char kOptionSmoothScroll[];
+extern const char kOptionSmoothScrollJuicy[];
+extern const char kOptionSmoothScrollFast[];
+extern const char kOptionSmoothScrollStepPercent[];
+
 // Touch flick ignore 3px.
 inline constexpr auto kFingerAccuracyThreshold = 3;
 
@@ -269,6 +274,12 @@ private:
 	ScrollDirectionLock _wheelDirectionLock;
 	bool _wheelDirectionLocked = false;
 	bool _widgetAcceptsTouch = false;
+
+	Animations::Basic _wheelSmoothAnimation;
+	float64 _wheelTargetY = 0.;
+	float64 _wheelCurrentY = 0.;
+	crl::time _wheelLastTick = 0;
+	bool _wheelSmoothStep = false;
 
 	object_ptr<QWidget> _widget = { nullptr };
 

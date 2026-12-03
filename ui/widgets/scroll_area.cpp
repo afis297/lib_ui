@@ -9,8 +9,11 @@
 #include "ui/widgets/scroll_math.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+#include "base/options.h"
 #include "base/qt/qt_common_adapters.h"
 #include "base/debug_log.h"
+
+#include <cmath>
 
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QApplication>
@@ -19,6 +22,39 @@
 #include <QtGui/QWindow>
 
 namespace Ui {
+
+const char kOptionSmoothScroll[] = "smooth-scroll";
+const char kOptionSmoothScrollJuicy[] = "smooth-scroll-juicy";
+const char kOptionSmoothScrollFast[] = "smooth-scroll-fast";
+const char kOptionSmoothScrollStepPercent[] = "smooth-scroll-step-percent";
+
+namespace {
+
+base::options::toggle OptionSmoothScroll({
+	.id = kOptionSmoothScroll,
+	.name = "Smooth mouse wheel scrolling",
+	.defaultValue = true,
+});
+
+base::options::toggle OptionSmoothScrollJuicy({
+	.id = kOptionSmoothScrollJuicy,
+	.name = "Ultra-smooth (juicy) wheel scrolling",
+	.defaultValue = false,
+});
+
+base::options::toggle OptionSmoothScrollFast({
+	.id = kOptionSmoothScrollFast,
+	.name = "Faster mouse wheel scroll step (+30%)",
+	.defaultValue = false,
+});
+
+base::options::option<int> OptionSmoothScrollStepPercent({
+	.id = kOptionSmoothScrollStepPercent,
+	.name = "Smooth scroll step boost (%)",
+	.defaultValue = 0,
+});
+
+} // namespace
 
 int ComputeScrollTo(
 		int toFrom,
@@ -442,6 +478,24 @@ ScrollArea::ScrollArea(
 		_touchTimer.setCallback([=] { _touchRightButton = true; });
 		_touchScrollTimer.setCallback([=] { touchScrollTimer(); });
 	}
+	_wheelSmoothAnimation.init([=](crl::time now) {
+		const auto maxTop = float64(scrollTopMax());
+		_wheelTargetY = std::clamp(_wheelTargetY, 0., maxTop);
+		const auto dt = std::clamp(now - _wheelLastTick, crl::time(1), crl::time(50));
+		_wheelLastTick = now;
+		const auto speed = OptionSmoothScrollJuicy.value() ? 0.011 : 0.020;
+		const auto factor = 1.0 - std::exp(-speed * dt);
+		_wheelCurrentY += (_wheelTargetY - _wheelCurrentY) * factor;
+		const auto done = (std::abs(_wheelTargetY - _wheelCurrentY) < 0.5);
+		const auto nextY = int(std::round(done ? _wheelTargetY : _wheelCurrentY));
+		_wheelSmoothStep = true;
+		scrollToY(nextY);
+		_wheelSmoothStep = false;
+		if (done) {
+			_wheelCurrentY = _wheelTargetY;
+			_wheelSmoothAnimation.stop();
+		}
+	});
 }
 
 void ScrollArea::touchDeaccelerate(int32 elapsed) {
@@ -646,6 +700,35 @@ bool ScrollArea::viewportEvent(QEvent *e) {
 						{ int(base::SafeRound(delta.x())), 0 },
 						phase);
 			}
+		}
+		if (OptionSmoothScroll.value()
+			&& ev->phase() == Qt::NoScrollPhase
+			&& ev->source() == Qt::MouseEventNotSynthesized
+			&& !(ev->modifiers() & (Qt::ControlModifier | Qt::AltModifier))
+			&& std::abs(ev->angleDelta().y()) >= std::abs(ev->angleDelta().x())
+			&& ev->angleDelta().y() != 0
+			&& verticalScrollBar()->maximum() > 0) {
+			const auto step = (ev->pixelDelta().y() != 0)
+				? float64(ev->pixelDelta().y())
+				: (ev->angleDelta().y() / 120.0) * (verticalScrollBar()->singleStep() * 3.0);
+			const auto percent = std::clamp(OptionSmoothScrollStepPercent.value(), 0, 100);
+			const auto mult = (percent > 0)
+				? (1.0 + percent / 100.0)
+				: (OptionSmoothScrollFast.value() ? 1.3 : 1.0);
+			if (!_wheelSmoothAnimation.animating()) {
+				_wheelCurrentY = float64(scrollTop());
+				_wheelTargetY = _wheelCurrentY;
+				_wheelLastTick = crl::now();
+			}
+			_wheelTargetY = std::clamp(
+				_wheelTargetY - step * mult,
+				0.,
+				float64(scrollTopMax()));
+			if (!_wheelSmoothAnimation.animating()) {
+				_wheelSmoothAnimation.start();
+			}
+			ev->accept();
+			return true;
 		}
 	}
 	return QScrollArea::viewportEvent(e);
@@ -909,6 +992,9 @@ void ScrollArea::scrollToX(int toLeft, int toRight) {
 }
 
 void ScrollArea::scrollToY(int toTop, int toBottom) {
+	if (!_wheelSmoothStep && _wheelSmoothAnimation.animating()) {
+		_wheelSmoothAnimation.stop();
+	}
 	verticalScrollBar()->setValue(computeScrollToY(toTop, toBottom));
 }
 
