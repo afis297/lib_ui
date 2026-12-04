@@ -716,7 +716,7 @@ bool ScrollArea::viewportEvent(QEvent *e) {
 			const auto step = (ev->pixelDelta().y() != 0)
 				? float64(ev->pixelDelta().y())
 				: (ev->angleDelta().y() / 120.0) * (verticalScrollBar()->singleStep() * 3.0);
-			const auto percent = std::clamp(OptionSmoothScrollStepPercent.value(), 0, 100);
+			const auto percent = std::clamp(OptionSmoothScrollStepPercent.value(), 0, 500);
 			const auto mult = (percent > 0)
 				? (1.0 + percent / 100.0)
 				: (OptionSmoothScrollFast.value() ? 1.3 : 1.0);

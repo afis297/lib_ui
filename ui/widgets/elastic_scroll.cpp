@@ -6,6 +6,8 @@
 //
 #include "ui/widgets/elastic_scroll.h"
 
+#include "base/options.h"
+#include "ui/widgets/scroll_area.h"
 #include "ui/widgets/scroll_math.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
@@ -387,6 +389,28 @@ ElasticScroll::ElasticScroll(
 	) | rpl::on_next([=](int from) {
 		tryScrollTo(from, false);
 	}, _bar->lifetime());
+
+	_wheelSmoothAnimation.init([=](crl::time now) {
+		const auto duration = base::options::lookup<bool>(kOptionSmoothScrollJuicy).value()
+			? float64(210)
+			: float64(135);
+		const auto elapsed = std::max(crl::time(0), now - _wheelStartTime);
+		const auto progress = std::clamp(float64(elapsed) / duration, 0., 1.);
+		const auto inv = 1.0 - progress;
+		const auto eased = 1.0 - inv * inv * inv;
+		_wheelCurrentY = _wheelStartY + (_wheelTargetY - _wheelStartY) * eased;
+		const auto done = (progress >= 1.0)
+			|| (std::abs(_wheelTargetY - _wheelCurrentY) < 0.5);
+		const auto nextY = int(std::round(done ? _wheelTargetY : _wheelCurrentY));
+		_wheelSmoothStep = true;
+		tryScrollTo(nextY);
+		_wheelSmoothStep = false;
+		if (done) {
+			_wheelCurrentY = _wheelTargetY;
+			_wheelStartY = _wheelTargetY;
+			_wheelSmoothAnimation.stop();
+		}
+	});
 }
 
 ElasticScroll::~ElasticScroll() {
@@ -917,12 +941,40 @@ bool ElasticScroll::handleWheelEvent(
 	}
 	if (phase == Qt::NoScrollPhase) {
 		if (_overscroll == currentOverscrollDefault()) {
+			const auto smooth = _vertical
+				&& !touch
+				&& (delta != 0)
+				&& base::options::lookup<bool>(kOptionSmoothScroll).value();
+			const auto percent = smooth
+				? std::clamp(base::options::lookup<int>(kOptionSmoothScrollStepPercent).value(), 0, 500)
+				: 0;
+			const auto mult = smooth
+				? ((percent > 0)
+					? (1.0 + percent / 100.0)
+					: (base::options::lookup<bool>(kOptionSmoothScrollFast).value() ? 1.3 : 1.0))
+				: 1.0;
+			const auto scaledDelta = int(std::round(delta * mult));
 			const auto weak = base::make_weak(this);
-			requestBottomContent(delta);
+			requestBottomContent(scaledDelta);
 			if (!weak) {
 				return true;
 			}
-			tryScrollTo(_state.visibleFrom + delta);
+			if (smooth) {
+				if (!_wheelSmoothAnimation.animating()) {
+					_wheelCurrentY = float64(_state.visibleFrom);
+					_wheelStartY = _wheelCurrentY;
+					_wheelTargetY = _wheelCurrentY;
+				} else {
+					_wheelStartY = _wheelCurrentY;
+				}
+				_wheelStartTime = crl::now();
+				_wheelTargetY = float64(willScrollTo(int(std::round(_wheelTargetY)) + scaledDelta));
+				if (!_wheelSmoothAnimation.animating()) {
+					_wheelSmoothAnimation.start();
+				}
+			} else {
+				tryScrollTo(_state.visibleFrom + scaledDelta);
+			}
 			_movement = Movement::None;
 		} else if (!_overscrollReturnAnimation.animating()) {
 			overscrollReturn();
@@ -1520,6 +1572,9 @@ int ElasticScroll::willScrollTo(int position) const {
 }
 
 void ElasticScroll::tryScrollTo(int position, bool synthMouseMove) {
+	if (!_wheelSmoothStep && _wheelSmoothAnimation.animating()) {
+		_wheelSmoothAnimation.stop();
+	}
 	applyScrollTo(willScrollTo(position), synthMouseMove);
 }
 
