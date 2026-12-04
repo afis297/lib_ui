@@ -276,9 +276,10 @@ private:
 	bool _widgetAcceptsTouch = false;
 
 	Animations::Basic _wheelSmoothAnimation;
+	float64 _wheelStartY = 0.;
 	float64 _wheelTargetY = 0.;
 	float64 _wheelCurrentY = 0.;
-	crl::time _wheelLastTick = 0;
+	crl::time _wheelStartTime = 0;
 	bool _wheelSmoothStep = false;
 
 	object_ptr<QWidget> _widget = { nullptr };

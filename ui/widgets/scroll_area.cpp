@@ -481,18 +481,23 @@ ScrollArea::ScrollArea(
 	_wheelSmoothAnimation.init([=](crl::time now) {
 		const auto maxTop = float64(scrollTopMax());
 		_wheelTargetY = std::clamp(_wheelTargetY, 0., maxTop);
-		const auto dt = std::clamp(now - _wheelLastTick, crl::time(1), crl::time(50));
-		_wheelLastTick = now;
-		const auto speed = OptionSmoothScrollJuicy.value() ? 0.011 : 0.020;
-		const auto factor = 1.0 - std::exp(-speed * dt);
-		_wheelCurrentY += (_wheelTargetY - _wheelCurrentY) * factor;
-		const auto done = (std::abs(_wheelTargetY - _wheelCurrentY) < 0.5);
+		const auto duration = OptionSmoothScrollJuicy.value()
+			? float64(210)
+			: float64(135);
+		const auto elapsed = std::max(crl::time(0), now - _wheelStartTime);
+		const auto progress = std::clamp(float64(elapsed) / duration, 0., 1.);
+		const auto inv = 1.0 - progress;
+		const auto eased = 1.0 - inv * inv * inv;
+		_wheelCurrentY = _wheelStartY + (_wheelTargetY - _wheelStartY) * eased;
+		const auto done = (progress >= 1.0)
+			|| (std::abs(_wheelTargetY - _wheelCurrentY) < 0.5);
 		const auto nextY = int(std::round(done ? _wheelTargetY : _wheelCurrentY));
 		_wheelSmoothStep = true;
 		scrollToY(nextY);
 		_wheelSmoothStep = false;
 		if (done) {
 			_wheelCurrentY = _wheelTargetY;
+			_wheelStartY = _wheelTargetY;
 			_wheelSmoothAnimation.stop();
 		}
 	});
@@ -717,9 +722,12 @@ bool ScrollArea::viewportEvent(QEvent *e) {
 				: (OptionSmoothScrollFast.value() ? 1.3 : 1.0);
 			if (!_wheelSmoothAnimation.animating()) {
 				_wheelCurrentY = float64(scrollTop());
+				_wheelStartY = _wheelCurrentY;
 				_wheelTargetY = _wheelCurrentY;
-				_wheelLastTick = crl::now();
+			} else {
+				_wheelStartY = _wheelCurrentY;
 			}
+			_wheelStartTime = crl::now();
 			_wheelTargetY = std::clamp(
 				_wheelTargetY - step * mult,
 				0.,
