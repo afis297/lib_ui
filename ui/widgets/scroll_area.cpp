@@ -481,13 +481,14 @@ ScrollArea::ScrollArea(
 	_wheelSmoothAnimation.init([=](crl::time now) {
 		const auto maxTop = float64(scrollTopMax());
 		_wheelTargetY = std::clamp(_wheelTargetY, 0., maxTop);
-		const auto duration = OptionSmoothScrollJuicy.value()
-			? float64(210)
-			: float64(135);
+		const auto juicy = OptionSmoothScrollJuicy.value();
+		const auto duration = juicy ? float64(340) : float64(140);
 		const auto elapsed = std::max(crl::time(0), now - _wheelStartTime);
 		const auto progress = std::clamp(float64(elapsed) / duration, 0., 1.);
 		const auto inv = 1.0 - progress;
-		const auto eased = 1.0 - inv * inv * inv;
+		const auto eased = juicy
+			? (1.0 - inv * inv * inv * inv * inv)
+			: (1.0 - inv * inv * inv);
 		_wheelCurrentY = _wheelStartY + (_wheelTargetY - _wheelStartY) * eased;
 		const auto done = (progress >= 1.0)
 			|| (std::abs(_wheelTargetY - _wheelCurrentY) < 0.5);
