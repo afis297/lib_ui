@@ -405,10 +405,9 @@ private:
 	object_ptr<QWidget> _widget = { nullptr };
 
 	Animations::Basic _wheelSmoothAnimation;
-	float64 _wheelStartY = 0.;
-	float64 _wheelTargetY = 0.;
-	float64 _wheelCurrentY = 0.;
-	crl::time _wheelStartTime = 0;
+	float64 _wheelRemaining = 0.;
+	crl::time _wheelLastStepTime = 0;
+	crl::time _wheelLastInputTime = 0;
 	bool _wheelSmoothStep = false;
 
 	rpl::event_stream<int> _scrollValueUpdated;

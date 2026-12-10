@@ -1983,11 +1983,7 @@ InputField::InputField(
 		// bottom margin to be the same shift, but negative.
 
 		if (_mode != Mode::SingleLine) {
-			const auto metrics = QFontMetricsF(_st.style.font->f);
-			const auto leading = std::max(metrics.leading(), qreal(0.0));
-			const auto adjustment = (metrics.ascent() + leading)
-				- ((_st.style.font->height * 4) / 5);
-			_placeholderCustomFontSkip = int(base::SafeRound(-adjustment));
+			_placeholderCustomFontSkip = 0;
 		}
 	}
 

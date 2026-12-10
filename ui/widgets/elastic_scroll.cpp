@@ -391,24 +391,29 @@ ElasticScroll::ElasticScroll(
 	}, _bar->lifetime());
 
 	_wheelSmoothAnimation.init([=](crl::time now) {
+		if (std::abs(_wheelRemaining) < 0.5) {
+			_wheelRemaining = 0.;
+			_wheelSmoothAnimation.stop();
+			return;
+		}
 		const auto juicy = base::options::lookup<bool>(kOptionSmoothScrollJuicy).value();
-		const auto duration = juicy ? float64(340) : float64(140);
-		const auto elapsed = std::max(crl::time(0), now - _wheelStartTime);
-		const auto progress = std::clamp(float64(elapsed) / duration, 0., 1.);
-		const auto inv = 1.0 - progress;
-		const auto eased = juicy
-			? (1.0 - inv * inv * inv * inv * inv)
-			: (1.0 - inv * inv * inv);
-		_wheelCurrentY = _wheelStartY + (_wheelTargetY - _wheelStartY) * eased;
-		const auto done = (progress >= 1.0)
-			|| (std::abs(_wheelTargetY - _wheelCurrentY) < 0.5);
-		const auto nextY = int(std::round(done ? _wheelTargetY : _wheelCurrentY));
+		const auto tau = juicy ? 85.0 : 45.0;
+		const auto dt = std::clamp(float64(now - _wheelLastStepTime), 1.0, 50.0);
+		_wheelLastStepTime = now;
+		const auto step = _wheelRemaining * (1.0 - std::exp(-dt / tau));
+		auto intStep = (std::abs(_wheelRemaining) < 1.5)
+			? int(std::round(_wheelRemaining))
+			: int(std::round(step));
+		if (intStep == 0) {
+			intStep = (_wheelRemaining > 0.) ? 1 : -1;
+		}
+		_wheelRemaining -= intStep;
+		const auto prev = _state.visibleFrom;
 		_wheelSmoothStep = true;
-		tryScrollTo(nextY);
+		tryScrollTo(prev + intStep);
 		_wheelSmoothStep = false;
-		if (done) {
-			_wheelCurrentY = _wheelTargetY;
-			_wheelStartY = _wheelTargetY;
+		if (_state.visibleFrom == prev || std::abs(_wheelRemaining) < 0.5) {
+			_wheelRemaining = 0.;
 			_wheelSmoothAnimation.stop();
 		}
 	});
@@ -949,10 +954,21 @@ bool ElasticScroll::handleWheelEvent(
 			const auto percent = smooth
 				? std::clamp(base::options::lookup<int>(kOptionSmoothScrollStepPercent).value(), 0, 500)
 				: 0;
-			const auto mult = smooth
+			const auto baseMult = smooth
 				? ((percent > 0)
 					? (1.0 + percent / 100.0)
 					: (base::options::lookup<bool>(kOptionSmoothScrollFast).value() ? 1.3 : 1.0))
+				: 1.0;
+			const auto now = crl::now();
+			const auto inputDt = (_wheelLastInputTime > 0)
+				? (now - _wheelLastInputTime)
+				: crl::time(1000);
+			_wheelLastInputTime = now;
+			const auto speedFactor = (inputDt < 110)
+				? std::clamp(float64(110 - inputDt) / 70.0, 0.0, 1.0)
+				: 0.0;
+			const auto mult = smooth
+				? (1.0 + (baseMult - 1.0) * speedFactor)
 				: 1.0;
 			const auto scaledDelta = int(std::round(delta * mult));
 			const auto weak = base::make_weak(this);
@@ -961,16 +977,17 @@ bool ElasticScroll::handleWheelEvent(
 				return true;
 			}
 			if (smooth) {
-				if (!_wheelSmoothAnimation.animating()) {
-					_wheelCurrentY = float64(_state.visibleFrom);
-					_wheelStartY = _wheelCurrentY;
-					_wheelTargetY = _wheelCurrentY;
-				} else {
-					_wheelStartY = _wheelCurrentY;
+				if ((_wheelRemaining > 0. && scaledDelta < 0)
+					|| (_wheelRemaining < 0. && scaledDelta > 0)) {
+					_wheelRemaining = 0.;
 				}
-				_wheelStartTime = crl::now();
-				_wheelTargetY = float64(willScrollTo(int(std::round(_wheelTargetY)) + scaledDelta));
+				const auto maxQueue = float64(std::max(height() * 2, 1600));
+				_wheelRemaining = std::clamp(
+					_wheelRemaining + float64(scaledDelta),
+					-maxQueue,
+					maxQueue);
 				if (!_wheelSmoothAnimation.animating()) {
+					_wheelLastStepTime = now;
 					_wheelSmoothAnimation.start();
 				}
 			} else {
@@ -1574,6 +1591,7 @@ int ElasticScroll::willScrollTo(int position) const {
 
 void ElasticScroll::tryScrollTo(int position, bool synthMouseMove) {
 	if (!_wheelSmoothStep && _wheelSmoothAnimation.animating()) {
+		_wheelRemaining = 0.;
 		_wheelSmoothAnimation.stop();
 	}
 	applyScrollTo(willScrollTo(position), synthMouseMove);
