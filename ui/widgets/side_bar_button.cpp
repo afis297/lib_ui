@@ -12,6 +12,7 @@
 
 #include <QtGui/QtEvents>
 #include <QAccessible>
+#include <cmath>
 
 namespace Ui {
 namespace {
@@ -213,13 +214,23 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
-		p.setBrush(_active
+		const auto &badgeBg = _active
 			? (_badgeMuted ? _st.badgeBgMutedActive : _st.badgeBgActive)
-			: (_badgeMuted ? _st.badgeBgMuted : _st.badgeBg));
+			: (_badgeMuted ? _st.badgeBgMuted : _st.badgeBg);
+		p.setBrush(badgeBg);
 		const auto r = _st.badgeHeight / 2;
 		p.drawRoundedRect(x, y, _iconCacheBadgeWidth, _st.badgeHeight, r, r);
 
-		p.setPen(_st.badgeFg);
+		const auto bgc = badgeBg->c;
+		const auto fgc = _st.badgeFg->c;
+		const auto lum = [](const QColor &c) {
+			return (0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()) / 255.0;
+		};
+		const auto bgLum = lum(bgc);
+		const auto fgLum = lum(fgc);
+		p.setPen((std::abs(bgLum - fgLum) < 0.35)
+			? (bgLum > 0.58 ? QColor(0x14, 0x12, 0x08) : QColor(0xff, 0xff, 0xff))
+			: fgc);
 		_badge.draw(
 			p,
 			x + (_iconCacheBadgeWidth - _badge.maxWidth()) / 2,
