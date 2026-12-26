@@ -229,7 +229,7 @@ void SideBarButton::paintEvent(QPaintEvent *e) {
 		const auto bgLum = lum(bgc);
 		const auto fgLum = lum(fgc);
 		p.setPen((std::abs(bgLum - fgLum) < 0.35)
-			? (bgLum > 0.58 ? QColor(0x14, 0x12, 0x08) : QColor(0xff, 0xff, 0xff))
+			? (bgLum > 0.58 ? QColor(0x14, 0x12, 0x08) : QColor(0xff, 0xf8, 0xdc))
 			: fgc);
 		_badge.draw(
 			p,
